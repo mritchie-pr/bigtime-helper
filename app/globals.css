@@ -44,7 +44,11 @@ input, select { font: inherit; padding: 4px 8px; border: 1px solid var(--line); 
 .badge { font-size: 11px; padding: 1px 6px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); color: var(--muted); }
 .badge.pr { color: var(--accent); } .badge.git { color: var(--ok); } .badge.timeoff { color: var(--wait); }
 .picker { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.picker { min-width: 0; }
 .picker input { flex: 1 1 200px; } .picker select { flex: 1 1 150px; }
+/* Let long project/task names shrink to the column instead of overflowing the card. */
+.picker input, .picker select { min-width: 0; max-width: 100%; text-overflow: ellipsis; }
+.chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .chip { font-size: 12px; padding: 2px 8px; border-radius: 12px; }
 .group { margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
