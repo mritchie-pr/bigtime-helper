@@ -114,6 +114,9 @@ export async function checkMicrosoft(): Promise<ServiceStatus> {
       fix: "Copy .env.example to .env.local and fill in the Entra app IDs.",
     };
   }
+  if (process.env.MOCK_MICROSOFT === "1") {
+    return { ...base, ok: true, message: "Signed in (MOCK: no real calendar data)." };
+  }
   const pending = g.__msPending;
   if (pending && !pending.error && Date.now() - pending.startedAt < 5 * 60_000) {
     return { ...base, ok: false, reason: "not-logged-in", message: "Waiting for you to finish signing in in your browser…" };

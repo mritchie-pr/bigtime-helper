@@ -75,3 +75,66 @@ export async function checkBigTime(): Promise<ServiceStatus> {
     return { ...base, ok: false, reason: "error", message: "Unexpected error checking BigTime." };
   }
 }
+
+// ---- Read helpers (all GET; a 401 triggers one re-login) ----
+
+async function btGet<T>(path: string): Promise<T> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const sess = await getSession(attempt > 0);
+    const res = await fetch(`${BASE}${path}`, {
+      headers: { "X-Auth-Token": sess.token, "X-Auth-Realm": sess.firm, Accept: "application/json" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(30000),
+    });
+    if (res.status === 401 && attempt === 0) continue;
+    if (res.status === 503) throw new BigTimeError("error", "BigTime rate limit reached (30 calls/minute); wait a minute.");
+    if (!res.ok) throw new BigTimeError("error", `BigTime request failed (HTTP ${res.status}).`);
+    return (await res.json()) as T;
+  }
+  throw new BigTimeError("error", "BigTime request failed.");
+}
+
+const cache = new Map<string, { at: number; value: unknown }>();
+async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>): Promise<T> {
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < ttlMs) return hit.value as T;
+  const value = await fn();
+  cache.set(key, { at: Date.now(), value });
+  return value;
+}
+
+export type BtProject = { id: number; name: string; group?: string };
+export type BtTask = { id: number; name: string };
+
+export function listProjects(): Promise<BtProject[]> {
+  return cached("projects", 10 * 60_000, async () => {
+    const rows = await btGet<{ Id: number; Name: string; Group?: string; IsInactive?: boolean }[]>("/picklist/projects");
+    return rows.filter((r) => !r.IsInactive).map((r) => ({ id: r.Id, name: r.Name, group: r.Group }));
+  });
+}
+
+export function listTasks(projectSid: number): Promise<BtTask[]> {
+  return cached(`tasks:${projectSid}`, 10 * 60_000, async () => {
+    const rows = await btGet<{ TaskSid: number; TaskNm: string }[]>(`/task/listByProject/${projectSid}`);
+    return rows.map((r) => ({ id: r.TaskSid, name: r.TaskNm }));
+  });
+}
+
+/** Most recent date (YYYY-MM-DD) with logged hours, scanning back in 30-day windows. */
+export async function lastEntryDate(today: string): Promise<string | undefined> {
+  const sess = await getSession();
+  let end = today;
+  for (let i = 0; i < 6; i++) {
+    const d = new Date(`${end}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() - 30);
+    const start = d.toISOString().slice(0, 10);
+    const rows = await btGet<{ dt: string; totalHours: number }[]>(
+      `/time/TotalByDay/${sess.staffsid}?StartDt=${start}&EndDt=${end}`,
+    );
+    const dates = rows.filter((r) => r.totalHours > 0).map((r) => r.dt.slice(0, 10)).sort();
+    if (dates.length) return dates[dates.length - 1];
+    d.setUTCDate(d.getUTCDate() - 1);
+    end = d.toISOString().slice(0, 10);
+  }
+  return undefined;
+}

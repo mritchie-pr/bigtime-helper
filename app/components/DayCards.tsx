@@ -1,0 +1,160 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { DayPlan, Item } from "@/lib/derive/derive";
+import { buildEntries, type Assignment } from "@/lib/submit";
+import DayCard from "./DayCard";
+import { useStored } from "./useStored";
+
+export type Project = { id: number; name: string; group?: string };
+export type Task = { id: number; name: string };
+
+type DaysResponse = { rangeStart: string; rangeEnd: string; lastEntry?: string; days: DayPlan[]; warnings: string[]; error?: string };
+
+const CAPACITY = 480;
+
+async function request(): Promise<{ data?: DaysResponse; projects?: Project[]; error?: string }> {
+  try {
+    const [d, p] = await Promise.all([
+      fetch("/api/days", { cache: "no-store" }).then((r) => r.json() as Promise<DaysResponse>),
+      fetch("/api/bigtime/projects", { cache: "no-store" }).then((r) => r.json() as Promise<{ projects?: Project[]; error?: string }>),
+    ]);
+    if (d.error) return { error: d.error };
+    if (p.error) return { error: p.error };
+    return { data: d, projects: p.projects ?? [] };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+export default function DayCards() {
+  const [data, setData] = useState<DaysResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [assignments, setAssignments] = useStored<Record<string, Assignment>>("bth:assignments", {});
+  const [manual, setManual] = useStored<Item[]>("bth:manual", []);
+  const [minuteEdits, setMinuteEdits] = useStored<Record<string, number>>("bth:minutes", {});
+  const [recents, setRecents] = useStored<Assignment[]>("bth:recents", []);
+  const [showDryRun, setShowDryRun] = useState(false);
+
+  const apply = useCallback((r: { data?: DaysResponse; projects?: Project[]; error?: string }) => {
+    if (r.error) return setError(r.error);
+    setData(r.data ?? null);
+    setProjects(r.projects ?? []);
+  }, []);
+
+  useEffect(() => {
+    void request().then(apply);
+  }, [apply]);
+
+  const load = () => {
+    setData(null);
+    setError(null);
+    void request().then(apply);
+  };
+
+  const minutesOf = useCallback((i: Item) => minuteEdits[i.id] ?? i.minutes, [minuteEdits]);
+
+  const days = useMemo(
+    () =>
+      (data?.days ?? []).map((d) => ({
+        day: d,
+        items: [...d.items, ...manual.filter((m) => m.date === d.date)],
+      })),
+    [data, manual],
+  );
+
+  const assignedFor = (items: Item[]) =>
+    items.filter((i) => assignments[i.id]).reduce((s, i) => s + minutesOf(i), 0);
+
+  const shortDays = days.filter(({ day, items }) => assignedFor(items) < day.capacity);
+  const entries = useMemo(
+    () => buildEntries(days.flatMap((d) => d.items), assignments, minutesOf),
+    [days, assignments, minutesOf],
+  );
+
+  if (error) {
+    return (
+      <section className="panel">
+        <p className="msg">Could not load days: {error}</p>
+        <button onClick={load}>Retry</button>
+      </section>
+    );
+  }
+  if (!data) return <p className="muted">Loading days from GitHub and BigTime (this can take about 30 seconds)…</p>;
+  if (!days.length) return <p className="muted">Nothing to fill in: BigTime is up to date through {data.lastEntry}.</p>;
+
+  return (
+    <>
+      <p className="muted rangeLine">
+        Last BigTime entry: {data.lastEntry ?? "none found"} · filling {data.rangeStart} to {data.rangeEnd}
+        {data.warnings.length > 0 && ` · ${data.warnings.length} warning(s) loading GitHub data`}
+        <button className="linkish" onClick={load}>Reload</button>
+      </p>
+      {days.map(({ day, items }) => (
+        <DayCard
+          key={day.date}
+          day={day}
+          items={items}
+          capacity={day.capacity || CAPACITY}
+          projects={projects}
+          assignments={assignments}
+          minuteEdits={minuteEdits}
+          recents={recents}
+          onAssign={(ids, a) => {
+            setAssignments((prev) => ({ ...prev, ...Object.fromEntries(ids.map((id) => [id, a])) }));
+            setRecents((prev) => [a, ...prev.filter((r) => r.taskId !== a.taskId)].slice(0, 6));
+          }}
+          onUnassign={(id) =>
+            setAssignments((prev) => {
+              const next = { ...prev };
+              delete next[id];
+              return next;
+            })
+          }
+          onMinutes={(id, m) => setMinuteEdits((prev) => ({ ...prev, [id]: m }))}
+          onAddManual={(item) => setManual((prev) => [...prev, item])}
+          onRemoveManual={(id) => {
+            setManual((prev) => prev.filter((m) => m.id !== id));
+            setAssignments((prev) => {
+              const next = { ...prev };
+              delete next[id];
+              return next;
+            });
+          }}
+        />
+      ))}
+
+      <section className="panel submitBar">
+        <button className="primary" disabled={shortDays.length > 0} onClick={() => setShowDryRun((v) => !v)}>
+          Submit
+        </button>
+        <span className="msg">
+          {shortDays.length > 0
+            ? `${shortDays.length} day(s) still under 8h: ${shortDays.map((s) => s.day.date.slice(5)).join(", ")}`
+            : "All days are at 8h. Review the entries below."}
+        </span>
+        {showDryRun && (
+          <div className="dryRun">
+            <strong>Dry run: posting to BigTime is not enabled yet. These entries would be created:</strong>
+            <table>
+              <thead>
+                <tr><th>Date</th><th>Project › Task</th><th>Hours</th><th>Note</th></tr>
+              </thead>
+              <tbody>
+                {entries.map((e) => (
+                  <tr key={`${e.date}|${e.taskId}`}>
+                    <td>{e.date}</td>
+                    <td>{e.projectName} › {e.taskName}</td>
+                    <td>{e.hours}</td>
+                    <td>{e.notes}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </>
+  );
+}
