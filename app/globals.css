@@ -68,3 +68,4 @@ input, select { font: inherit; padding: 4px 8px; border: 1px solid var(--line); 
 .dryRun table { border-collapse: collapse; margin-top: 6px; width: 100%; }
 .dryRun th, .dryRun td { text-align: left; padding: 4px 8px; border-top: 1px solid var(--line); }
 .rangeLine { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.trimNote { color: var(--wait); }

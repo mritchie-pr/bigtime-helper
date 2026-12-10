@@ -12,7 +12,8 @@ type Props = {
   capacity: number;
   projects: Project[];
   assignments: Record<string, Assignment>;
-  minuteEdits: Record<string, number>;
+  minutesOf: (item: Item) => number;
+  trimmedFrom: Record<string, number>;
   recents: Assignment[];
   onAssign: (ids: string[], a: Assignment) => void;
   onUnassign: (id: string) => void;
@@ -29,9 +30,11 @@ function dayTitle(date: string) {
 }
 
 export default function DayCard(p: Props) {
-  const { day, items, capacity, assignments, minuteEdits } = p;
-  const minutesOf = (i: Item) => minuteEdits[i.id] ?? i.minutes;
-  const unassigned = items.filter((i) => !assignments[i.id]);
+  const { day, items, capacity, assignments, minutesOf } = p;
+  const unassignedAll = items.filter((i) => !assignments[i.id]);
+  // Branch entries fully trimmed away by fixed time are hidden (remove the fixed entry to restore).
+  const unassigned = unassignedAll.filter((i) => minutesOf(i) > 0);
+  const hidden = unassignedAll.length - unassigned.length;
   const assigned = items.filter((i) => assignments[i.id]);
   const assignedMin = assigned.reduce((s, i) => s + minutesOf(i), 0);
 
@@ -141,6 +144,9 @@ export default function DayCard(p: Props) {
                   <span className="msg">
                     {typeof i.meta.repo === "string" && i.meta.repo}
                     {i.ticket && ` · #${i.ticket}`}
+                    {p.trimmedFrom[i.id] !== undefined && (
+                      <span className="trimNote" title="Cut back to make room for other entries today. Edit the hours to pin them."> · trimmed from {fmtH(p.trimmedFrom[i.id])}</span>
+                    )}
                   </span>
                 </div>
                 <HoursInput minutes={minutesOf(i)} onCommit={(m) => p.onMinutes(i.id, m)} />
@@ -222,6 +228,7 @@ export default function DayCard(p: Props) {
       <footer className="cardFoot">
         <span>Total assigned to BigTime: <strong>{fmtH(assignedMin)}</strong> of {fmtH(capacity)}</span>
         {assignedMin > capacity && <span className="err"> · over by {fmtH(assignedMin - capacity)}</span>}
+        {hidden > 0 && <div className="msg">{hidden} entr{hidden === 1 ? "y was" : "ies were"} trimmed to 0h and hidden; remove or shrink the other entries to bring {hidden === 1 ? "it" : "them"} back.</div>}
         {day.warnings.map((w) => <div key={w} className="msg">{w}</div>)}
       </footer>
     </article>

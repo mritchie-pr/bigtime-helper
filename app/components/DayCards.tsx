@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { DayPlan, Item } from "@/lib/derive/derive";
 import { buildEntries, type Assignment } from "@/lib/submit";
+import { effectiveMinutes } from "@/lib/trim";
 import DayCard from "./DayCard";
 import { useStored } from "./useStored";
 
@@ -34,6 +35,7 @@ export default function DayCards() {
   const [assignments, setAssignments] = useStored<Record<string, Assignment>>("bth:assignments", {});
   const [manual, setManual] = useStored<Item[]>("bth:manual", []);
   const [minuteEdits, setMinuteEdits] = useStored<Record<string, number>>("bth:minutes", {});
+  const [frozen, setFrozen] = useStored<Record<string, number>>("bth:frozen", {});
   const [recents, setRecents] = useStored<Assignment[]>("bth:recents", []);
   const [showDryRun, setShowDryRun] = useState(false);
 
@@ -53,8 +55,6 @@ export default function DayCards() {
     void request().then(apply);
   };
 
-  const minutesOf = useCallback((i: Item) => minuteEdits[i.id] ?? i.minutes, [minuteEdits]);
-
   const days = useMemo(
     () =>
       (data?.days ?? []).map((d) => ({
@@ -63,6 +63,25 @@ export default function DayCards() {
       })),
     [data, manual],
   );
+
+  // Manual and other fixed entries trim the still-unassigned, unedited branch entries.
+  const eff = useMemo(() => {
+    const minutes: Record<string, number> = {};
+    const trimmedFrom: Record<string, number> = {};
+    for (const { day, items } of days) {
+      const r = effectiveMinutes({
+        items,
+        capacity: day.capacity || CAPACITY,
+        isAssigned: (id) => Boolean(assignments[id]),
+        frozen,
+        edits: minuteEdits,
+      });
+      Object.assign(minutes, r.minutes);
+      Object.assign(trimmedFrom, r.trimmedFrom);
+    }
+    return { minutes, trimmedFrom };
+  }, [days, assignments, frozen, minuteEdits]);
+  const minutesOf = useCallback((i: Item) => eff.minutes[i.id] ?? i.minutes, [eff]);
 
   const assignedFor = (items: Item[]) =>
     items.filter((i) => assignments[i.id]).reduce((s, i) => s + minutesOf(i), 0);
@@ -99,23 +118,37 @@ export default function DayCards() {
           capacity={day.capacity || CAPACITY}
           projects={projects}
           assignments={assignments}
-          minuteEdits={minuteEdits}
+          minutesOf={minutesOf}
+          trimmedFrom={eff.trimmedFrom}
           recents={recents}
           onAssign={(ids, a) => {
+            // Assigning locks the hours that were showing at that moment.
+            const byId = new Map(items.map((i) => [i.id, i]));
+            setFrozen((prev) => ({ ...prev, ...Object.fromEntries(ids.map((id) => [id, minutesOf(byId.get(id)!)])) }));
             setAssignments((prev) => ({ ...prev, ...Object.fromEntries(ids.map((id) => [id, a])) }));
             setRecents((prev) => [a, ...prev.filter((r) => r.taskId !== a.taskId)].slice(0, 6));
           }}
-          onUnassign={(id) =>
+          onUnassign={(id) => {
+            setFrozen((prev) => {
+              const next = { ...prev };
+              delete next[id];
+              return next;
+            });
             setAssignments((prev) => {
               const next = { ...prev };
               delete next[id];
               return next;
-            })
-          }
+            });
+          }}
           onMinutes={(id, m) => setMinuteEdits((prev) => ({ ...prev, [id]: m }))}
           onAddManual={(item) => setManual((prev) => [...prev, item])}
           onRemoveManual={(id) => {
             setManual((prev) => prev.filter((m) => m.id !== id));
+            setFrozen((prev) => {
+              const next = { ...prev };
+              delete next[id];
+              return next;
+            });
             setAssignments((prev) => {
               const next = { ...prev };
               delete next[id];
