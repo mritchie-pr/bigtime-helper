@@ -2,13 +2,15 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { DayPlan, Item } from "@/lib/derive/derive";
-import { buildEntries, type Assignment } from "@/lib/submit";
+import { buildEntries, type Assignment, type EntryDraft } from "@/lib/submit";
 import { effectiveMinutes } from "@/lib/trim";
 import DayCard from "./DayCard";
 import { useStored } from "./useStored";
 
 export type Project = { id: number; name: string; group?: string };
 export type Task = { id: number; name: string };
+export type PostedInfo = { sids: number[]; at: string; hours: number };
+export type { EntryDraft };
 
 type DaysResponse = { rangeStart: string; rangeEnd: string; lastEntry?: string; days: DayPlan[]; warnings: string[]; error?: string };
 
@@ -36,6 +38,7 @@ export default function DayCards() {
   const [manual, setManual] = useStored<Item[]>("bth:manual", []);
   const [minuteEdits, setMinuteEdits] = useStored<Record<string, number>>("bth:minutes", {});
   const [frozen, setFrozen] = useStored<Record<string, number>>("bth:frozen", {});
+  const [posted, setPosted] = useStored<Record<string, PostedInfo>>("bth:posted", {});
   const [recents, setRecents] = useStored<Assignment[]>("bth:recents", []);
   const [showDryRun, setShowDryRun] = useState(false);
 
@@ -121,6 +124,16 @@ export default function DayCards() {
           minutesOf={minutesOf}
           trimmedFrom={eff.trimmedFrom}
           recents={recents}
+          entries={entries.filter((e) => e.date === day.date)}
+          posted={posted[day.date]}
+          onPosted={(info) => setPosted((prev) => ({ ...prev, [day.date]: info }))}
+          onUndone={() =>
+            setPosted((prev) => {
+              const next = { ...prev };
+              delete next[day.date];
+              return next;
+            })
+          }
           onAssign={(ids, a) => {
             // Assigning locks the hours that were showing at that moment.
             const byId = new Map(items.map((i) => [i.id, i]));
@@ -169,7 +182,7 @@ export default function DayCards() {
         </span>
         {showDryRun && (
           <div className="dryRun">
-            <strong>Dry run: posting to BigTime is not enabled yet. These entries would be created:</strong>
+            <strong>Dry run of everything: for now, post one day at a time with the button on each card. All days together would create:</strong>
             <table>
               <thead>
                 <tr><th>Date</th><th>Project › Task</th><th>Hours</th><th>Note</th></tr>

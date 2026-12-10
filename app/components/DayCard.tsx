@@ -2,9 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { DayPlan, Item } from "@/lib/derive/derive";
-import type { Assignment } from "@/lib/submit";
+import type { Assignment, EntryDraft } from "@/lib/submit";
 import HoursInput from "./HoursInput";
-import type { Project, Task } from "./DayCards";
+import type { PostedInfo, Project, Task } from "./DayCards";
 
 type Props = {
   day: DayPlan;
@@ -15,6 +15,10 @@ type Props = {
   minutesOf: (item: Item) => number;
   trimmedFrom: Record<string, number>;
   recents: Assignment[];
+  entries: EntryDraft[];
+  posted?: PostedInfo;
+  onPosted: (info: PostedInfo) => void;
+  onUndone: () => void;
   onAssign: (ids: string[], a: Assignment) => void;
   onUnassign: (id: string) => void;
   onMinutes: (id: string, minutes: number) => void;
@@ -114,6 +118,58 @@ export default function DayCard(p: Props) {
     setAdding(false);
   };
 
+  const locked = Boolean(p.posted);
+  // ---- posting this day to BigTime (unsubmitted entries) ----
+  type Phase = "idle" | "checking" | "confirm" | "posting" | "undo" | "undoing";
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [postError, setPostError] = useState<string | null>(null);
+  const body = (dryRun: boolean) =>
+    JSON.stringify({
+      dryRun,
+      // Number(): assignments saved earlier may carry string ids.
+      entries: p.entries.map((e) => ({ date: e.date, projectId: Number(e.projectId), taskId: Number(e.taskId), hours: e.hours, notes: e.notes })),
+    });
+  const call = async (url: string, payload: string) => {
+    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: payload });
+    const j = (await res.json()) as Record<string, unknown> & { error?: string };
+    if (!res.ok) throw new Error(j.error ?? `Request failed (${res.status}).`);
+    return j;
+  };
+  const review = async () => {
+    setPostError(null);
+    setPhase("checking");
+    try {
+      await call("/api/bigtime/post", body(true));
+      setPhase("confirm");
+    } catch (e) {
+      setPostError((e as Error).message);
+      setPhase("idle");
+    }
+  };
+  const post = async () => {
+    setPhase("posting");
+    try {
+      const j = await call("/api/bigtime/post", body(false));
+      p.onPosted({ sids: j.sids as number[], at: new Date().toISOString(), hours: p.entries.reduce((s, e) => s + e.hours, 0) });
+      setPhase("idle");
+    } catch (e) {
+      setPostError((e as Error).message);
+      setPhase("idle");
+    }
+  };
+  const undo = async () => {
+    if (!p.posted) return;
+    setPhase("undoing");
+    try {
+      await call("/api/bigtime/undo", JSON.stringify({ date: day.date, sids: p.posted.sids }));
+      p.onUndone();
+      setPostError(null);
+    } catch (e) {
+      setPostError((e as Error).message);
+    }
+    setPhase("idle");
+  };
+
   const state = assignedMin >= capacity ? (assignedMin > capacity ? "over" : "full") : "short";
 
   return (
@@ -136,7 +192,7 @@ export default function DayCard(p: Props) {
           <ul className="items">
             {unassigned.map((i) => (
               <li key={i.id} className="item">
-                <input type="checkbox" checked={selected.has(i.id)} onChange={() => toggle(i.id)} aria-label={`Select ${i.title}`} />
+                <input type="checkbox" disabled={locked} checked={selected.has(i.id)} onChange={() => toggle(i.id)} aria-label={`Select ${i.title}`} />
                 <div className="itemBody">
                   <span className="itemTitle">
                     <span className={`badge ${i.source}`}>{i.meta.manual ? "Manual" : SOURCE_LABEL[i.source]}</span> {i.title}
@@ -166,7 +222,7 @@ export default function DayCard(p: Props) {
               <button onClick={() => setAdding(false)}>Cancel</button>
             </div>
           ) : (
-            <button className="addBtn" onClick={() => setAdding(true)}>+ Add entry</button>
+            !locked && <button className="addBtn" onClick={() => setAdding(true)}>+ Add entry</button>
           )}
         </section>
 
@@ -190,7 +246,7 @@ export default function DayCard(p: Props) {
               <option value="">{project ? (tasks.length ? "Task…" : "Loading tasks…") : "Task"}</option>
               {tasks.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
-            <button className="primary" disabled={!chosen || selectedIds.length === 0} onClick={() => chosen && assign(chosen)}>
+            <button className="primary" disabled={locked || !chosen || selectedIds.length === 0} onClick={() => chosen && assign(chosen)}>
               Assign {selectedIds.length || ""} selected
             </button>
           </div>
@@ -216,7 +272,7 @@ export default function DayCard(p: Props) {
                   <li key={i.id} className="item">
                     <div className="itemBody"><span className="itemTitle">{i.title}</span></div>
                     <span className="msg">{fmtH(minutesOf(i))}</span>
-                    <button className="x" onClick={() => p.onUnassign(i.id)} aria-label="Remove from task" title="Remove (back to the left)">×</button>
+                    {!locked && <button className="x" onClick={() => p.onUnassign(i.id)} aria-label="Remove from task" title="Remove (back to the left)">×</button>}
                   </li>
                 ))}
               </ul>
@@ -228,6 +284,38 @@ export default function DayCard(p: Props) {
       <footer className="cardFoot">
         <span>Total assigned to BigTime: <strong>{fmtH(assignedMin)}</strong> of {fmtH(capacity)}</span>
         {assignedMin > capacity && <span className="err"> · over by {fmtH(assignedMin - capacity)}</span>}
+        <div className="postRow">
+          {p.posted ? (
+            <>
+              <span className="ok">✓ Posted to BigTime as unsubmitted ({p.posted.sids.length} {p.posted.sids.length === 1 ? "entry" : "entries"}, {p.posted.hours}h). Review and submit the timesheet in BigTime.</span>
+              {phase === "undo" ? (
+                <>
+                  <button className="danger" onClick={() => void undo()}>Yes, delete these {p.posted.sids.length} entries from BigTime</button>
+                  <button onClick={() => setPhase("idle")}>Keep</button>
+                </>
+              ) : (
+                <button disabled={phase === "undoing"} onClick={() => setPhase("undo")}>{phase === "undoing" ? "Removing…" : "Undo post"}</button>
+              )}
+            </>
+          ) : phase === "confirm" || phase === "posting" ? (
+            <div className="confirm">
+              <strong>Create {p.entries.length === 1 ? "this unsubmitted BigTime entry" : `these ${p.entries.length} unsubmitted BigTime entries`} for {day.date}?</strong>
+              <ul>
+                {p.entries.map((e) => (
+                  <li key={e.taskId}>{e.projectName} › {e.taskName} — {e.hours}h<span className="msg"> — {e.notes}</span></li>
+                ))}
+              </ul>
+              <span className="msg">BigTime has no hours on this day yet. Entries are created unsubmitted, so you can still edit or delete them in BigTime.</span>
+              <div>
+                <button className="primary" disabled={phase === "posting"} onClick={() => void post()}>{phase === "posting" ? "Posting…" : `Post ${p.entries.length} ${p.entries.length === 1 ? "entry" : "entries"}`}</button>
+                <button disabled={phase === "posting"} onClick={() => setPhase("idle")}>Cancel</button>
+              </div>
+            </div>
+          ) : assignedMin >= capacity && p.entries.length > 0 ? (
+            <button disabled={phase === "checking"} onClick={() => void review()}>{phase === "checking" ? "Checking BigTime…" : "Post this day to BigTime…"}</button>
+          ) : null}
+          {postError && <div className="err">{postError}</div>}
+        </div>
         {hidden > 0 && <div className="msg">{hidden} entr{hidden === 1 ? "y was" : "ies were"} trimmed to 0h and hidden; remove or shrink the other entries to bring {hidden === 1 ? "it" : "them"} back.</div>}
         {day.warnings.map((w) => <div key={w} className="msg">{w}</div>)}
       </footer>

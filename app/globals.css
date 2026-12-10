@@ -69,3 +69,9 @@ input, select { font: inherit; padding: 4px 8px; border: 1px solid var(--line); 
 .dryRun th, .dryRun td { text-align: left; padding: 4px 8px; border-top: 1px solid var(--line); }
 .rangeLine { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .trimNote { color: var(--wait); }
+.postRow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.postRow .ok { color: var(--ok); }
+.confirm { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); width: 100%; }
+.confirm ul { margin: 0; padding-left: 18px; }
+.confirm div { display: flex; gap: 8px; }
+button.danger { border-color: var(--fail); color: var(--fail); }
