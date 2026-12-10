@@ -56,6 +56,25 @@ export default function ConnectionsPanel({ onReady }: { onReady?: (ready: boolea
     void load(ORDER);
   }, [load]);
 
+  // Microsoft sign-in happens in the user's own browser tab; poll until it finishes.
+  const signIn = useCallback(async () => {
+    await fetch("/api/auth/microsoft/signin", { method: "POST" });
+    const deadline = Date.now() + 5 * 60_000;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 2000));
+      const res = await fetch("/api/status?only=microsoft", { cache: "no-store" });
+      const st = ((await res.json()) as { services: ServiceStatus[] }).services[0];
+      setRows((r) => ({ ...r, microsoft: { status: st, loading: false } }));
+      const waiting = !st.ok && /waiting/i.test(st.message);
+      if (!waiting) return;
+    }
+  }, []);
+
+  const signOut = useCallback(async () => {
+    await fetch("/api/auth/microsoft/signout", { method: "POST" });
+    await check(["microsoft"]);
+  }, [check]);
+
   const allGreen = ORDER.every((id) => rows[id].status?.ok);
   useEffect(() => {
     onReady?.(allGreen);
@@ -79,9 +98,17 @@ export default function ConnectionsPanel({ onReady }: { onReady?: (ready: boolea
                 <span className="msg">{loading ? "Checking…" : status?.message}</span>
                 {!loading && status?.fix && <code className="fix">{status.fix}</code>}
               </div>
-              <button disabled={loading} onClick={() => check([id])}>
-                Retry
-              </button>
+              <div className="rowActions">
+                {!loading && status?.action === "sign-in" && (
+                  <button className="primary" onClick={() => void signIn()}>
+                    Sign in
+                  </button>
+                )}
+                {!loading && id === "microsoft" && status?.ok && <button onClick={() => void signOut()}>Sign out</button>}
+                <button disabled={loading} onClick={() => check([id])}>
+                  Retry
+                </button>
+              </div>
             </li>
           );
         })}

@@ -10,4 +10,6 @@ export type ServiceStatus = {
   message: string;
   /** Command or action the user should take, if any. */
   fix?: string;
+  /** A button the UI should offer, handled by the app itself. */
+  action?: "sign-in";
 };

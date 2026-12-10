@@ -23,3 +23,5 @@ button:disabled { opacity: .5; cursor: default; }
 .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 .dot.ok { background: var(--ok); } .dot.fail { background: var(--fail); } .dot.checking { background: var(--wait); }
 .lock, .muted { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
+.rowActions { display: flex; gap: 8px; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
