@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { DayPlan, Item } from "@/lib/derive/derive";
 import type { Assignment } from "@/lib/submit";
+import HoursInput from "./HoursInput";
 import type { Project, Task } from "./DayCards";
 
 type Props = {
@@ -92,7 +93,7 @@ export default function DayCard(p: Props) {
   // ---- manual entry ----
   const [adding, setAdding] = useState(false);
   const [mTitle, setMTitle] = useState("");
-  const [mMinutes, setMMinutes] = useState(60);
+  const [mMinutes, setMMinutes] = useState(60); // stored as minutes, shown as hours
   const [mTicket, setMTicket] = useState("");
   const addManual = () => {
     if (!mTitle.trim() || mMinutes <= 0) return;
@@ -142,16 +143,8 @@ export default function DayCard(p: Props) {
                     {i.ticket && ` · #${i.ticket}`}
                   </span>
                 </div>
-                <input
-                  className="mins"
-                  type="number"
-                  min={15}
-                  step={15}
-                  value={minutesOf(i)}
-                  onChange={(e) => p.onMinutes(i.id, Math.max(15, Math.round(Number(e.target.value) / 15) * 15))}
-                  aria-label="Minutes"
-                />
-                <span className="msg">min</span>
+                <HoursInput minutes={minutesOf(i)} onCommit={(m) => p.onMinutes(i.id, m)} />
+                <span className="msg">h</span>
                 {i.meta.manual ? (
                   <button className="x" onClick={() => p.onRemoveManual(i.id)} aria-label="Delete entry" title="Delete this manual entry">×</button>
                 ) : null}
@@ -161,7 +154,7 @@ export default function DayCard(p: Props) {
           {adding ? (
             <div className="addForm">
               <input placeholder="What did you work on?" value={mTitle} onChange={(e) => setMTitle(e.target.value)} />
-              <input className="mins" type="number" min={15} step={15} value={mMinutes} onChange={(e) => setMMinutes(Number(e.target.value))} aria-label="Minutes" />
+              <HoursInput minutes={mMinutes} onCommit={setMMinutes} /> <span className="msg">h</span>
               <input className="ticket" placeholder="#ticket" value={mTicket} onChange={(e) => setMTicket(e.target.value)} />
               <button className="primary" onClick={addManual}>Add</button>
               <button onClick={() => setAdding(false)}>Cancel</button>
