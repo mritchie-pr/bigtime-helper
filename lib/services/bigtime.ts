@@ -78,8 +78,25 @@ export async function checkBigTime(): Promise<ServiceStatus> {
 
 // ---- Read helpers (all GET; a 401 triggers one re-login) ----
 
+// BigTime allows 30 calls/minute per session token. Stay under it by waiting when needed,
+// so multi-day posts slow down instead of failing with HTTP 503.
+const MAX_CALLS_PER_MINUTE = 24;
+const callTimes: number[] = [];
+async function throttle(): Promise<void> {
+  for (;;) {
+    const now = Date.now();
+    while (callTimes.length && now - callTimes[0] > 60_000) callTimes.shift();
+    if (callTimes.length < MAX_CALLS_PER_MINUTE) {
+      callTimes.push(now);
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 60_000 - (now - callTimes[0]) + 50));
+  }
+}
+
 async function btFetch<T>(method: "GET" | "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
   for (let attempt = 0; attempt < 2; attempt++) {
+    await throttle();
     const sess = await getSession(attempt > 0);
     const res = await fetch(`${BASE}${path}`, {
       method,

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { DayPlan, Item } from "@/lib/derive/derive";
 import { buildEntries, type Assignment, type EntryDraft } from "@/lib/submit";
 import { effectiveMinutes } from "@/lib/trim";
+import { isStaleId } from "@/lib/prune";
 import DayCard from "./DayCard";
 import { useStored } from "./useStored";
 
@@ -40,13 +41,38 @@ export default function DayCards() {
   const [frozen, setFrozen] = useStored<Record<string, number>>("bth:frozen", {});
   const [posted, setPosted] = useStored<Record<string, PostedInfo>>("bth:posted", {});
   const [recents, setRecents] = useStored<Assignment[]>("bth:recents", []);
-  const [showDryRun, setShowDryRun] = useState(false);
+  type Bulk = { phase: "idle" | "checking" | "review" | "posting"; message?: string; error?: string };
+  const [bulk, setBulk] = useState<Bulk>({ phase: "idle" });
 
-  const apply = useCallback((r: { data?: DaysResponse; projects?: Project[]; error?: string }) => {
-    if (r.error) return setError(r.error);
-    setData(r.data ?? null);
-    setProjects(r.projects ?? []);
-  }, []);
+  // Once days are behind the last BigTime entry (e.g. after posting), their saved state is
+  // no longer needed. Recent tasks are kept. Conservative: ids are matched by the date they contain,
+  // with one day of slack, and ids without a date are left alone.
+  const prune = useCallback(
+    (rangeStart: string) => {
+      const stale = (id: string) => isStaleId(id, rangeStart);
+      const dropKeys = <T,>(prev: Record<string, T>, drop: (k: string) => boolean) => {
+        const keys = Object.keys(prev);
+        if (!keys.some(drop)) return prev;
+        return Object.fromEntries(keys.filter((k) => !drop(k)).map((k) => [k, prev[k]]));
+      };
+      setAssignments((prev) => dropKeys(prev, stale));
+      setFrozen((prev) => dropKeys(prev, stale));
+      setMinuteEdits((prev) => dropKeys(prev, stale));
+      setPosted((prev) => dropKeys(prev, (date) => date < rangeStart));
+      setManual((prev) => (prev.some((m) => m.date < rangeStart) ? prev.filter((m) => m.date >= rangeStart) : prev));
+    },
+    [setAssignments, setFrozen, setMinuteEdits, setPosted, setManual],
+  );
+
+  const apply = useCallback(
+    (r: { data?: DaysResponse; projects?: Project[]; error?: string }) => {
+      if (r.error) return setError(r.error);
+      setData(r.data ?? null);
+      setProjects(r.projects ?? []);
+      if (r.data) prune(r.data.rangeStart);
+    },
+    [prune],
+  );
 
   useEffect(() => {
     void request().then(apply);
@@ -98,6 +124,60 @@ export default function DayCards() {
   );
   const pendingEntries = entries.filter((e) => !posted[e.date]);
   const postedCount = days.length - pendingDays.length;
+
+  const pendingBody = (date: string, dryRun: boolean) =>
+    JSON.stringify({
+      dryRun,
+      entries: pendingEntries
+        .filter((e) => e.date === date)
+        // Number(): assignments saved earlier may carry string ids.
+        .map((e) => ({ date: e.date, projectId: Number(e.projectId), taskId: Number(e.taskId), hours: e.hours, notes: e.notes })),
+    });
+  const postJson = async (body: string) => {
+    const res = await fetch("/api/bigtime/post", { method: "POST", headers: { "Content-Type": "application/json" }, body });
+    const j = (await res.json()) as { error?: string; sids?: number[]; unsubmitted?: boolean };
+    if (!res.ok) throw new Error(j.error ?? `Request failed (${res.status}).`);
+    return j;
+  };
+
+  // Check every pending day first (validation only, nothing is written).
+  const reviewAll = async () => {
+    setBulk({ phase: "checking" });
+    try {
+      for (const { day } of pendingDays) {
+        try {
+          await postJson(pendingBody(day.date, true));
+        } catch (e) {
+          throw new Error(`${day.date}: ${(e as Error).message}`);
+        }
+      }
+      setBulk({ phase: "review" });
+    } catch (e) {
+      setBulk({ phase: "idle", error: (e as Error).message });
+    }
+  };
+
+  // Post one day at a time; stop at the first failure and keep what was already posted.
+  const postAll = async () => {
+    const done: string[] = [];
+    for (const { day } of pendingDays) {
+      setBulk({ phase: "posting", message: `Posting ${day.date} (${done.length + 1} of ${pendingDays.length})…` });
+      try {
+        const j = await postJson(pendingBody(day.date, false));
+        const hours = pendingEntries.filter((e) => e.date === day.date).reduce((s, e) => s + e.hours, 0);
+        setPosted((prev) => ({ ...prev, [day.date]: { sids: j.sids ?? [], at: new Date().toISOString(), hours, unsubmitted: j.unsubmitted } }));
+        done.push(day.date);
+      } catch (e) {
+        setBulk({
+          phase: "idle",
+          message: done.length ? `Posted ${done.join(", ")}.` : undefined,
+          error: `Stopped at ${day.date}: ${(e as Error).message} Remaining days were not posted.`,
+        });
+        return;
+      }
+    }
+    setBulk({ phase: "idle", message: `Posted ${done.length} ${done.length === 1 ? "day" : "days"} as unsubmitted entries. Review and submit the timesheet in BigTime.` });
+  };
 
   if (error) {
     return (
@@ -176,20 +256,11 @@ export default function DayCards() {
       ))}
 
       <section className="panel submitBar">
-        <button className="primary" disabled={pendingDays.length === 0 || shortDays.length > 0} onClick={() => setShowDryRun((v) => !v)}>
-          Submit
-        </button>
-        <span className="msg">
-          {pendingDays.length === 0
-            ? "All days have been posted to BigTime."
-            : shortDays.length > 0
-              ? `${shortDays.length} day(s) still under 8h: ${shortDays.map((s) => s.day.date.slice(5)).join(", ")}`
-              : "All remaining days are at 8h. Review the entries below."}
-          {postedCount > 0 && ` (${postedCount} day(s) already posted and excluded.)`}
-        </span>
-        {showDryRun && (
+        {bulk.phase === "review" || bulk.phase === "posting" ? (
           <div className="dryRun">
-            <strong>Dry run of everything: for now, post one day at a time with the button on each card. The days not yet posted would create:</strong>
+            <strong>
+              Create {pendingEntries.length} unsubmitted BigTime {pendingEntries.length === 1 ? "entry" : "entries"} across {pendingDays.length} {pendingDays.length === 1 ? "day" : "days"}?
+            </strong>
             <table>
               <thead>
                 <tr><th>Date</th><th>Project › Task</th><th>Hours</th><th>Note</th></tr>
@@ -205,8 +276,29 @@ export default function DayCards() {
                 ))}
               </tbody>
             </table>
+            <span className="msg">BigTime has no hours on any of these days. Entries are created unsubmitted, so you can still edit or delete them in BigTime, and the timesheet is never submitted for you. Days post one at a time and it stops at the first problem.</span>
+            <div className="bulkButtons">
+              <button className="primary" disabled={bulk.phase === "posting"} onClick={() => void postAll()}>
+                {bulk.phase === "posting" ? "Posting…" : `Post ${pendingEntries.length} ${pendingEntries.length === 1 ? "entry" : "entries"}`}
+              </button>
+              <button disabled={bulk.phase === "posting"} onClick={() => setBulk({ phase: "idle" })}>Cancel</button>
+            </div>
           </div>
+        ) : (
+          <button className="primary" disabled={pendingDays.length === 0 || shortDays.length > 0 || bulk.phase === "checking"} onClick={() => void reviewAll()}>
+            {bulk.phase === "checking" ? "Checking BigTime…" : "Post all remaining days"}
+          </button>
         )}
+        <span className="msg">
+          {bulk.message ??
+            (pendingDays.length === 0
+              ? "All days have been posted to BigTime."
+              : shortDays.length > 0
+                ? `${shortDays.length} day(s) still under 8h: ${shortDays.map((s) => s.day.date.slice(5)).join(", ")}`
+                : "All remaining days are at 8h. Nothing is sent until you confirm.")}
+          {postedCount > 0 && ` (${postedCount} day(s) already posted and excluded.)`}
+        </span>
+        {bulk.error && <div className="err">{bulk.error}</div>}
       </section>
     </>
   );
