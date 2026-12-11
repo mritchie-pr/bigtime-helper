@@ -41,6 +41,9 @@ export default function DayCard(p: Props) {
   const hidden = unassignedAll.length - unassigned.length;
   const assigned = items.filter((i) => assignments[i.id]);
   const assignedMin = assigned.reduce((s, i) => s + minutesOf(i), 0);
+  const unassignedMin = unassigned.reduce((s, i) => s + minutesOf(i), 0);
+  // Time in the day that neither an assigned nor an unassigned entry accounts for.
+  const unfilledMin = Math.max(0, capacity - assignedMin - unassignedMin);
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const selectedIds = unassigned.filter((i) => selected.has(i.id)).map((i) => i.id);
@@ -283,6 +286,8 @@ export default function DayCard(p: Props) {
 
       <footer className="cardFoot">
         <span>Total assigned to BigTime: <strong>{fmtH(assignedMin)}</strong> of {fmtH(capacity)}</span>
+        <span> · Unassigned: <strong>{fmtH(unassignedMin)}</strong> of {fmtH(capacity)}</span>
+        {unfilledMin > 0 && <span className="msg"> · {fmtH(unfilledMin)} more needs an entry (use + Add entry)</span>}
         {assignedMin > capacity && <span className="err"> · over by {fmtH(assignedMin - capacity)}</span>}
         <div className="postRow">
           {p.posted ? (
