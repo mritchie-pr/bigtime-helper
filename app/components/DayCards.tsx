@@ -89,11 +89,15 @@ export default function DayCards() {
   const assignedFor = (items: Item[]) =>
     items.filter((i) => assignments[i.id]).reduce((s, i) => s + minutesOf(i), 0);
 
-  const shortDays = days.filter(({ day, items }) => assignedFor(items) < day.capacity);
+  // Days already posted to BigTime no longer count toward the bottom Submit.
+  const pendingDays = days.filter(({ day }) => !posted[day.date]);
+  const shortDays = pendingDays.filter(({ day, items }) => assignedFor(items) < day.capacity);
   const entries = useMemo(
     () => buildEntries(days.flatMap((d) => d.items), assignments, minutesOf),
     [days, assignments, minutesOf],
   );
+  const pendingEntries = entries.filter((e) => !posted[e.date]);
+  const postedCount = days.length - pendingDays.length;
 
   if (error) {
     return (
@@ -172,23 +176,26 @@ export default function DayCards() {
       ))}
 
       <section className="panel submitBar">
-        <button className="primary" disabled={shortDays.length > 0} onClick={() => setShowDryRun((v) => !v)}>
+        <button className="primary" disabled={pendingDays.length === 0 || shortDays.length > 0} onClick={() => setShowDryRun((v) => !v)}>
           Submit
         </button>
         <span className="msg">
-          {shortDays.length > 0
-            ? `${shortDays.length} day(s) still under 8h: ${shortDays.map((s) => s.day.date.slice(5)).join(", ")}`
-            : "All days are at 8h. Review the entries below."}
+          {pendingDays.length === 0
+            ? "All days have been posted to BigTime."
+            : shortDays.length > 0
+              ? `${shortDays.length} day(s) still under 8h: ${shortDays.map((s) => s.day.date.slice(5)).join(", ")}`
+              : "All remaining days are at 8h. Review the entries below."}
+          {postedCount > 0 && ` (${postedCount} day(s) already posted and excluded.)`}
         </span>
         {showDryRun && (
           <div className="dryRun">
-            <strong>Dry run of everything: for now, post one day at a time with the button on each card. All days together would create:</strong>
+            <strong>Dry run of everything: for now, post one day at a time with the button on each card. The days not yet posted would create:</strong>
             <table>
               <thead>
                 <tr><th>Date</th><th>Project › Task</th><th>Hours</th><th>Note</th></tr>
               </thead>
               <tbody>
-                {entries.map((e) => (
+                {pendingEntries.map((e) => (
                   <tr key={`${e.date}|${e.taskId}`}>
                     <td>{e.date}</td>
                     <td>{e.projectName} › {e.taskName}</td>
