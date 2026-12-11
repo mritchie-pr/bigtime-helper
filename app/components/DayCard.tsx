@@ -153,7 +153,7 @@ export default function DayCard(p: Props) {
     setPhase("posting");
     try {
       const j = await call("/api/bigtime/post", body(false));
-      p.onPosted({ sids: j.sids as number[], at: new Date().toISOString(), hours: p.entries.reduce((s, e) => s + e.hours, 0) });
+      p.onPosted({ sids: j.sids as number[], at: new Date().toISOString(), hours: p.entries.reduce((s, e) => s + e.hours, 0), unsubmitted: j.unsubmitted as boolean });
       setPhase("idle");
     } catch (e) {
       setPostError((e as Error).message);
@@ -301,7 +301,11 @@ export default function DayCard(p: Props) {
         <div className="postRow">
           {p.posted ? (
             <>
-              <span className="ok">✓ Posted to BigTime as unsubmitted ({p.posted.sids.length} {p.posted.sids.length === 1 ? "entry" : "entries"}, {p.posted.hours}h). Review and submit the timesheet in BigTime.</span>
+              {p.posted.unsubmitted === false ? (
+                <span className="err">⚠ Posted, but BigTime reports these entries as SUBMITTED ({p.posted.sids.length}, {p.posted.hours}h). Check them in BigTime.</span>
+              ) : (
+                <span className="ok">✓ Posted to BigTime as unsubmitted ({p.posted.sids.length} {p.posted.sids.length === 1 ? "entry" : "entries"}, {p.posted.hours}h). Review and submit the timesheet in BigTime.</span>
+              )}
               {phase === "undo" ? (
                 <>
                   <button className="danger" onClick={() => void undo()}>Yes, delete these {p.posted.sids.length} entries from BigTime</button>

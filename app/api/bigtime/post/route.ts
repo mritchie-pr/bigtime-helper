@@ -33,7 +33,8 @@ export async function POST(req: Request) {
     }
     const { sids } = await createEntries(entries);
     const after = await loggedHours(date);
-    return NextResponse.json({ posted: sids.length, sids, loggedHours: after });
+    // BigTime gives unsubmitted entries a negative SID; a positive one would mean it was submitted.
+    return NextResponse.json({ posted: sids.length, sids, loggedHours: after, unsubmitted: sids.every((s) => s < 0) });
   } catch (e) {
     const status = e instanceof BigTimeError ? 502 : 500;
     return NextResponse.json({ error: (e as Error).message }, { status });

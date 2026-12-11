@@ -181,7 +181,7 @@ export async function createEntries(entries: NewEntry[]): Promise<{ sids: number
   const sids: number[] = [];
   try {
     for (const body of payloads) {
-      const created = await btFetch<Record<string, unknown>>("POST", "/time", body);
+      const created = await btFetch<Record<string, unknown>>("POST", "/time?MarkSubmitted=false", body); // never submit: submitted entries are locked
       const sid = Number(created?.SID ?? created?.Sid ?? created?.sid);
       if (!Number.isFinite(sid) || sid === 0) throw new BigTimeError("error", "BigTime did not return an entry id.");
       sids.push(sid);

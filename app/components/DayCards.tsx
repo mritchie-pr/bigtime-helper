@@ -9,7 +9,7 @@ import { useStored } from "./useStored";
 
 export type Project = { id: number; name: string; group?: string };
 export type Task = { id: number; name: string };
-export type PostedInfo = { sids: number[]; at: string; hours: number };
+export type PostedInfo = { sids: number[]; at: string; hours: number; unsubmitted?: boolean };
 export type { EntryDraft };
 
 type DaysResponse = { rangeStart: string; rangeEnd: string; lastEntry?: string; days: DayPlan[]; warnings: string[]; error?: string };
