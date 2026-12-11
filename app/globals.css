@@ -75,3 +75,4 @@ input, select { font: inherit; padding: 4px 8px; border: 1px solid var(--line); 
 .confirm ul { margin: 0; padding-left: 18px; }
 .confirm div { display: flex; gap: 8px; }
 button.danger { border-color: var(--fail); color: var(--fail); }
+.notes { white-space: pre-line; }

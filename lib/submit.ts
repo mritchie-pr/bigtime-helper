@@ -14,10 +14,10 @@ export type EntryDraft = {
   itemIds: string[];
 };
 
-/** Notes: de-duplicated ticket numbers in order; items without a ticket contribute their title. */
+/** Notes: one "Ticket #n" line per de-duplicated ticket, in order; items without a ticket contribute their title. */
 function noteTokens(item: Item): string[] {
   const tickets = Array.isArray(item.meta.tickets) ? (item.meta.tickets as string[]) : item.ticket ? [item.ticket] : [];
-  return tickets.length ? tickets.map((t) => `#${t}`) : [item.title];
+  return tickets.length ? tickets.map((t) => `Ticket #${t}`) : [item.title];
 }
 
 /**
@@ -41,6 +41,6 @@ export function buildEntries(
     groups.set(key, g);
   }
   return [...groups.values()]
-    .map(({ tokens, ...g }) => ({ ...g, hours: g.minutes / 60, notes: tokens.join(", ").slice(0, 1000) }))
+    .map(({ tokens, ...g }) => ({ ...g, hours: g.minutes / 60, notes: tokens.join("\n").slice(0, 1000) }))
     .sort((a, b) => a.date.localeCompare(b.date) || a.projectName.localeCompare(b.projectName));
 }

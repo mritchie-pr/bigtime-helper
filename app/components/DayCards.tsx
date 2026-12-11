@@ -193,7 +193,7 @@ export default function DayCards() {
                     <td>{e.date}</td>
                     <td>{e.projectName} › {e.taskName}</td>
                     <td>{e.hours}</td>
-                    <td>{e.notes}</td>
+                    <td className="notes">{e.notes}</td>
                   </tr>
                 ))}
               </tbody>

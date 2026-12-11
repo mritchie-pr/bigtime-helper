@@ -320,7 +320,7 @@ export default function DayCard(p: Props) {
               <strong>Create {p.entries.length === 1 ? "this unsubmitted BigTime entry" : `these ${p.entries.length} unsubmitted BigTime entries`} for {day.date}?</strong>
               <ul>
                 {p.entries.map((e) => (
-                  <li key={e.taskId}>{e.projectName} › {e.taskName} — {e.hours}h<span className="msg"> — {e.notes}</span></li>
+                  <li key={e.taskId}>{e.projectName} › {e.taskName} — {e.hours}h<div className="msg notes">{e.notes}</div></li>
                 ))}
               </ul>
               <span className="msg">BigTime has no hours on this day yet. Entries are created unsubmitted, so you can still edit or delete them in BigTime.</span>

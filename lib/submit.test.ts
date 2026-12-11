@@ -17,7 +17,7 @@ describe("buildEntries", () => {
     const out = buildEntries(items, { a: t, b: t, c: t });
     expect(out).toHaveLength(1);
     expect(out[0].hours).toBe(6);
-    expect(out[0].notes).toBe("#21052, #21269");
+    expect(out[0].notes).toBe("Ticket #21052\nTicket #21269");
   });
   it("uses the title when an item has no ticket, and skips unassigned items", () => {
     const items = [mk("m", 60, { source: "meeting", title: "Standup" }), mk("x", 60)];
