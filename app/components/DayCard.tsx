@@ -225,7 +225,16 @@ export default function DayCard(p: Props) {
               <button onClick={() => setAdding(false)}>Cancel</button>
             </div>
           ) : (
-            !locked && <button className="addBtn" onClick={() => setAdding(true)}>+ Add entry</button>
+            !locked && <button
+                className="addBtn"
+                onClick={() => {
+                  // Nothing left to assign but the day is short: offer the remaining hours.
+                  setMMinutes(unassigned.length === 0 && unfilledMin > 0 ? unfilledMin : 60);
+                  setAdding(true);
+                }}
+              >
+                + Add entry
+              </button>
           )}
         </section>
 
