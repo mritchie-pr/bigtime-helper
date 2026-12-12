@@ -35,4 +35,15 @@ describe("buildEntries", () => {
       ["2026-12-08", 10, 60],
     ]);
   });
+
+  it("writes ticket-authoring entries as 'Ticket #n' lines, like branch entries", () => {
+    const tickets = [
+      mk("t1", 150, { source: "ticket", title: "Created org/requests#23300 New thing", ticket: "23300", meta: { repo: "org/requests", number: 23300, tickets: ["23300"] } }),
+      mk("t2", 60, { source: "ticket", title: "Created org/requests#23301 Another", ticket: "23301", meta: { repo: "org/requests", number: 23301, tickets: ["23301"] } }),
+    ];
+    const out = buildEntries(tickets, { t1: t, t2: t });
+    expect(out).toHaveLength(1);
+    expect(out[0].hours).toBe(3.5);
+    expect(out[0].notes).toBe("Ticket #23300\nTicket #23301");
+  });
 });
