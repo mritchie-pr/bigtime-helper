@@ -3,6 +3,7 @@ import type { Item } from "./derive/derive";
 import { effectiveMinutes } from "./trim";
 
 const git = (id: string, minutes: number): Item => ({ id, source: "git", title: id, minutes, date: "2026-12-08", meta: {} });
+const ticket = (id: string, minutes: number): Item => ({ id, source: "ticket", title: id, minutes, date: "2026-12-08", meta: {} });
 const manual = (id: string, minutes: number): Item => ({ id, source: "meeting", title: id, minutes, date: "2026-12-08", meta: { manual: 1 } });
 const run = (items: Item[], over: Partial<Parameters<typeof effectiveMinutes>[0]> = {}) =>
   effectiveMinutes({ items, capacity: 480, isAssigned: () => false, frozen: {}, edits: {}, ...over });
@@ -53,5 +54,21 @@ describe("effectiveMinutes", () => {
     const r = run([git("a", 200), git("b", 150), git("c", 130), manual("m", 105)]);
     for (const id of ["a", "b", "c"]) expect(r.minutes[id] % 15).toBe(0);
     expect(r.minutes.a + r.minutes.b + r.minutes.c).toBe(375);
+  });
+
+  it("trims unassigned ticket entries along with branches", () => {
+    const r = run([git("b", 240), ticket("t", 240), manual("m", 240)]);
+    expect(r.minutes.m).toBe(240);
+    expect(r.minutes.b + r.minutes.t).toBe(240);
+    expect(r.minutes.b).toBe(120);
+    expect(r.minutes.t).toBe(120);
+    expect(r.trimmedFrom).toEqual({ b: 240, t: 240 });
+  });
+
+  it("leaves an already-assigned ticket alone and trims the rest", () => {
+    const items = [git("b", 240), ticket("t", 240), manual("m", 240)];
+    const r = run(items, { isAssigned: (id) => id === "t", frozen: { t: 240 } });
+    expect(r.minutes.t).toBe(240);
+    expect(r.minutes.b).toBe(0); // 480 - 240 (manual) - 240 (assigned ticket)
   });
 });
