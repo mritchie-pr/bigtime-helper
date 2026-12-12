@@ -187,3 +187,55 @@ describe("fixed items", () => {
     expect(day(plans, "2026-12-07").warnings.length).toBe(2);
   });
 });
+
+describe("ticket creation", () => {
+  it("gives a ticket the time since the previous push (2:30 push, 5:00 ticket = 2.5h)", () => {
+    const plans = deriveDays(
+      base({
+        rangeEnd: "2026-12-07",
+        anchorCommitAt: "2026-12-07T14:30",
+        commits: [],
+        tickets: [{ id: "t1", repo: "o/requests", number: 23300, title: "New thing", at: "2026-12-07T17:00" }],
+      }),
+    );
+    const items = day(plans, "2026-12-07").items;
+    expect(items.map((i) => [i.source, i.minutes, i.ticket])).toEqual([["ticket", 150, "23300"]]);
+  });
+
+  it("measures from a push earlier the same day", () => {
+    const plans = deriveDays(
+      base({
+        rangeEnd: "2026-12-07",
+        anchorCommitAt: "2026-12-07T10:00",
+        commits: [{ id: "c1", repo: "r", branch: "B", at: "2026-12-07T12:30" }],
+        tickets: [{ id: "t1", repo: "o/requests", number: 23300, title: "New thing", at: "2026-12-07T15:00" }],
+      }),
+    );
+    const items = day(plans, "2026-12-07").items;
+    expect(items.map((i) => [i.source, i.minutes])).toEqual([["git", 150], ["ticket", 150]]);
+  });
+
+  it("makes the next commit measure from the ticket, not the earlier push", () => {
+    const plans = deriveDays(
+      base({
+        rangeEnd: "2026-12-07",
+        anchorCommitAt: "2026-12-07T09:00",
+        commits: [{ id: "c1", repo: "r", branch: "B", at: "2026-12-07T16:00" }],
+        tickets: [{ id: "t1", repo: "o/requests", number: 1, title: "x", at: "2026-12-07T13:00" }],
+      }),
+    );
+    expect(day(plans, "2026-12-07").items.map((i) => [i.source, i.minutes])).toEqual([["ticket", 240], ["git", 180]]);
+  });
+
+  it("spreads a ticket across days like a commit", () => {
+    const plans = deriveDays(
+      base({
+        anchorCommitAt: "2026-12-07T16:00",
+        tickets: [{ id: "t1", repo: "o/requests", number: 5, title: "x", at: "2026-12-09T11:00" }],
+      }),
+    );
+    expect(mins(plans, "2026-12-07", "ticket")).toEqual([60]);
+    expect(mins(plans, "2026-12-08", "ticket")).toEqual([480]);
+    expect(mins(plans, "2026-12-09", "ticket")).toEqual([120]);
+  });
+});

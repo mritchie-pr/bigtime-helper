@@ -22,7 +22,7 @@ export type TrimResult = {
 
 /**
  * Makes room for fixed time (manual entries, meetings, PR reviews, time off, anything already
- * assigned, anything hand-edited) by trimming the remaining calculated branch entries
+ * assigned, anything hand-edited) by trimming the remaining calculated branch and ticket entries
  * proportionally. Only trims, never adds time. Assigned and hand-edited entries are never touched.
  */
 export function effectiveMinutes({ items, capacity, isAssigned, frozen, edits, step = 15 }: TrimInput): TrimResult {
@@ -36,7 +36,7 @@ export function effectiveMinutes({ items, capacity, isAssigned, frozen, edits, s
       minutes[item.id] = frozen[item.id];
     } else if (edits[item.id] !== undefined) {
       minutes[item.id] = edits[item.id];
-    } else if (item.source === "git" && !assigned) {
+    } else if ((item.source === "git" || item.source === "ticket") && !assigned) {
       trimmable.push(item);
       continue;
     } else {

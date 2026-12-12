@@ -40,6 +40,8 @@ export const DEFAULT_CONFIG: Config = {
 export type Commit = { id: string; repo: string; branch: string; at: string; ticket?: string; message?: string };
 export type Meeting = { id: string; title: string; start: string; end: string };
 export type Approval = { id: string; repo: string; number: number; title: string; at: string };
+/** A ticket (issue) the user created. Like a commit, it claims the working time since the previous event. */
+export type TicketCreated = { id: string; repo: string; number: number; title: string; at: string };
 export type TimeOff = { id: string; title: string; date: string };
 
 export type DeriveInput = {
@@ -49,6 +51,7 @@ export type DeriveInput = {
   commits: Commit[];
   /** Wall-clock time ("YYYY-MM-DDTHH:mm") of the last commit before rangeStart, if known. */
   anchorCommitAt?: string;
+  tickets?: TicketCreated[];
   meetings?: Meeting[];
   approvals?: Approval[];
   timeOff?: TimeOff[];
@@ -57,7 +60,7 @@ export type DeriveInput = {
 
 export type Item = {
   id: string;
-  source: "git" | "meeting" | "pr" | "timeoff";
+  source: "git" | "ticket" | "meeting" | "pr" | "timeoff";
   title: string;
   minutes: number;
   date: string;
@@ -176,17 +179,32 @@ export function deriveDays(input: DeriveInput): DayPlan[] {
     });
   }
 
-  // 5. Commits claim the free working time since the previous commit, for their branch.
+  // 5. Commits and ticket creations form one chronological stream. Each event claims the free
+  //    working time since the previous event (of either kind), for its own branch or ticket.
   const allFree = (): Interval[] =>
     [...days.values()].flatMap((d) => d.free).sort((x, y) => x[0] - y[0]);
-  const commits = [...input.commits].sort((a, b) => wall(a.at) - wall(b.at) || a.id.localeCompare(b.id));
+  type Ev = { at: number; id: string; commit?: Commit; ticket?: TicketCreated };
+  const events: Ev[] = [
+    ...input.commits.map((c) => ({ at: wall(c.at), id: c.id, commit: c })),
+    ...(input.tickets ?? []).map((t) => ({ at: wall(t.at), id: t.id, ticket: t })),
+  ].sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
   const rangeStartMin = first * 1440;
   let prev: number | null = input.anchorCommitAt ? wall(input.anchorCommitAt) : null;
   const free = allFree();
-  type Acc = { repo: string; branch: string; raw: number; commits: string[]; tickets: Set<string> };
-  const acc = new Map<string, Map<string, Acc>>(); // date -> "repo|branch" -> accumulator
-  for (const c of commits) {
-    const at = wall(c.at);
+  type Acc = {
+    kind: "git" | "ticket";
+    key: string;
+    repo: string;
+    branch: string;
+    title: string;
+    number?: number;
+    raw: number;
+    commits: string[];
+    tickets: Set<string>;
+  };
+  const acc = new Map<string, Map<string, Acc>>(); // date -> key -> accumulator
+  for (const ev of events) {
+    const at = ev.at;
     let pieces: Interval[];
     if (prev === null) {
       pieces = takeBackward(free, at, cfg.firstCommitAllowance).filter(([s]) => s >= rangeStartMin);
@@ -199,12 +217,22 @@ export function deriveDays(input: DeriveInput): DayPlan[] {
       if (!d) continue;
       const perDay = acc.get(d.date) ?? new Map<string, Acc>();
       acc.set(d.date, perDay);
-      const k = `${c.repo}|${c.branch}`;
-      const a = perDay.get(k) ?? { repo: c.repo, branch: c.branch, raw: 0, commits: [], tickets: new Set() };
+      const c = ev.commit;
+      const t = ev.ticket;
+      const key = c ? `git|${c.repo}|${c.branch}` : `ticket|${t!.repo}#${t!.number}`;
+      const a =
+        perDay.get(key) ??
+        (c
+          ? { kind: "git" as const, key, repo: c.repo, branch: c.branch, title: c.branch, raw: 0, commits: [], tickets: new Set<string>() }
+          : { kind: "ticket" as const, key, repo: t!.repo, branch: "", title: `Created ${t!.repo}#${t!.number} ${t!.title}`, number: t!.number, raw: 0, commits: [], tickets: new Set<string>() });
       a.raw += e - s;
-      if (!a.commits.includes(c.id)) a.commits.push(c.id);
-      if (c.ticket) a.tickets.add(c.ticket);
-      perDay.set(k, a);
+      if (c) {
+        if (!a.commits.includes(c.id)) a.commits.push(c.id);
+        if (c.ticket) a.tickets.add(c.ticket);
+      } else {
+        a.tickets.add(String(t!.number));
+      }
+      perDay.set(key, a);
     }
   }
   for (const [date, perDay] of acc) {
@@ -213,18 +241,21 @@ export function deriveDays(input: DeriveInput): DayPlan[] {
     const rounded = roundShares(list.map((x) => x.raw), step);
     list.forEach((x, i) => {
       if (rounded[i] <= 0) {
-        d.warnings.push(`Less than ${step} minutes on ${x.repo} ${x.branch} was dropped.`);
+        d.warnings.push(`Less than ${step} minutes on ${x.kind === "git" ? `${x.repo} ${x.branch}` : x.title} was dropped.`);
         return;
       }
       const tickets = [...x.tickets];
       d.items.push({
-        id: `git:${x.repo}:${x.branch}:${date}`,
-        source: "git",
-        title: x.branch,
+        id: x.kind === "git" ? `git:${x.repo}:${x.branch}:${date}` : `ticket:${x.repo}#${x.number}:${date}`,
+        source: x.kind,
+        title: x.title,
         minutes: rounded[i],
         date,
         ticket: tickets[0],
-        meta: { repo: x.repo, branch: x.branch, commits: x.commits, tickets },
+        meta:
+          x.kind === "git"
+            ? { repo: x.repo, branch: x.branch, commits: x.commits, tickets }
+            : { repo: x.repo, number: x.number ?? 0, tickets },
       });
     });
   }

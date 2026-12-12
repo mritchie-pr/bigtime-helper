@@ -21,6 +21,7 @@ export async function GET(req: Request) {
       commits: gh.commits,
       anchorCommitAt: gh.anchorCommitAt,
       approvals: gh.approvals,
+      tickets: gh.tickets,
     });
     return NextResponse.json({ rangeStart, rangeEnd: today, lastEntry: last, days, warnings: gh.warnings });
   } catch (e) {

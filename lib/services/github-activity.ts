@@ -1,12 +1,12 @@
 import { run } from "@/lib/exec";
 import { extractTicket } from "@/lib/derive/ticket";
-import type { Approval, Commit } from "@/lib/derive/derive";
+import type { Approval, Commit, TicketCreated } from "@/lib/derive/derive";
 import { addDays, toLocal } from "@/lib/localtime";
 
 const API = "https://api.github.com";
 const ZERO = /^0+$/;
 
-export type GithubActivity = { commits: Commit[]; approvals: Approval[]; anchorCommitAt?: string; warnings: string[] };
+export type GithubActivity = { commits: Commit[]; approvals: Approval[]; tickets: TicketCreated[]; anchorCommitAt?: string; warnings: string[] };
 
 // Token comes from the gh CLI and stays in memory.
 let tokenCache: string | undefined;
@@ -126,7 +126,30 @@ export async function fetchGithubActivity(rangeStart: string, rangeEnd: string):
   });
   const all = [...commitsBySha.values()];
   const inRange = all.filter((c) => c.at.slice(0, 10) >= rangeStart && c.at.slice(0, 10) <= rangeEnd);
-  const before = all.filter((c) => c.at.slice(0, 10) < rangeStart).map((c) => c.at).sort();
+
+  // --- tickets I created (issues I opened) ---
+  const allTickets: TicketCreated[] = [];
+  for (const org of orgs.length ? orgs : [undefined]) {
+    const q = `is:issue author:${login} created:>=${lookback}${org ? ` org:${org}` : ""}`;
+    let url: string | undefined = `search/issues?q=${encodeURIComponent(q)}&per_page=100`;
+    try {
+      for (let page = 0; url && page < 3; page++) {
+        const res: Page<{ items: { number: number; title: string; repository_url: string; created_at: string }[] }> = await gh(url);
+        const { data, next } = res;
+        for (const it of data.items) {
+          const repo = it.repository_url.replace(`${API}/repos/`, "");
+          allTickets.push({ id: `${repo}#${it.number}`, repo, number: it.number, title: it.title, at: toLocal(it.created_at) });
+        }
+        url = next;
+      }
+    } catch (e) {
+      warnings.push(`Tickets${org ? ` (${org})` : ""}: ${(e as Error).message}`);
+    }
+  }
+  const tickets = allTickets.filter((t) => t.at.slice(0, 10) >= rangeStart && t.at.slice(0, 10) <= rangeEnd);
+
+  // The last activity (commit or ticket) before the range is the anchor the first event measures from.
+  const before = [...all.map((c) => c.at), ...allTickets.map((t) => t.at)].filter((at) => at.slice(0, 10) < rangeStart).sort();
   const anchorCommitAt = before.length ? before[before.length - 1] : undefined;
 
   // --- approvals ---
@@ -161,5 +184,5 @@ export async function fetchGithubActivity(rangeStart: string, rangeEnd: string):
     }
   });
 
-  return { commits: inRange, approvals, anchorCommitAt, warnings };
+  return { commits: inRange, approvals, tickets, anchorCommitAt, warnings };
 }

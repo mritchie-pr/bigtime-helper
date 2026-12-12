@@ -26,7 +26,7 @@ type Props = {
   onRemoveManual: (id: string) => void;
 };
 
-const SOURCE_LABEL: Record<Item["source"], string> = { git: "Branch", pr: "Review", meeting: "Meeting", timeoff: "Time off" };
+const SOURCE_LABEL: Record<Item["source"], string> = { git: "Branch", ticket: "Ticket", pr: "Review", meeting: "Meeting", timeoff: "Time off" };
 const fmtH = (m: number) => `${Math.round((m / 60) * 100) / 100}h`;
 
 function dayTitle(date: string) {
