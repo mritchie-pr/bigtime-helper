@@ -8,6 +8,7 @@ const LABELS: Record<ServiceId, string> = {
   microsoft: "Microsoft (Outlook)",
   bigtime: "BigTime",
 };
+const REQUIRED: ServiceId[] = ["bigtime"];
 const ORDER: ServiceId[] = ["github", "microsoft", "bigtime"];
 
 type Row = { status?: ServiceStatus; loading: boolean };
@@ -75,7 +76,7 @@ export default function ConnectionsPanel({ onReady }: { onReady?: (ready: boolea
     await check(["microsoft"]);
   }, [check]);
 
-  const allGreen = ORDER.every((id) => rows[id].status?.ok);
+  const allGreen = REQUIRED.every((id) => rows[id].status?.ok);
   useEffect(() => {
     onReady?.(allGreen);
   }, [allGreen, onReady]);
@@ -94,7 +95,7 @@ export default function ConnectionsPanel({ onReady }: { onReady?: (ready: boolea
             <li key={id} className="row">
               <span className={`dot ${state}`} aria-hidden />
               <div className="rowBody">
-                <strong>{LABELS[id]}</strong>
+                <strong>{LABELS[id]}</strong>{!REQUIRED.includes(id) && <span className="msg"> (optional)</span>}
                 <span className="msg">{loading ? "Checking…" : status?.message}</span>
                 {!loading && status?.fix && <code className="fix">{status.fix}</code>}
               </div>
@@ -113,7 +114,7 @@ export default function ConnectionsPanel({ onReady }: { onReady?: (ready: boolea
           );
         })}
       </ul>
-      {!allGreen && <p className="lock">Day cards stay locked until all three connections are green.</p>}
+      {!allGreen && <p className="lock">Day cards stay locked until BigTime is connected. GitHub and Microsoft are optional.</p>}
     </section>
   );
 }

@@ -11,7 +11,7 @@ export default function Home() {
       <h1>BigTime Timesheet Helper</h1>
       <ConnectionsPanel onReady={setReady} />
       <section className="days" aria-label="Days">
-        {ready ? <DayCards /> : <p className="muted">Day cards are locked until all connections are green.</p>}
+        {ready ? <DayCards /> : <p className="muted">Day cards are locked until BigTime is connected.</p>}
       </section>
     </main>
   );

@@ -14,7 +14,7 @@ export async function GET(req: Request) {
     const rangeStart = startParam ?? (last ? addDays(last, 1) : addDays(today, -7));
     if (rangeStart > today) return NextResponse.json({ rangeStart, rangeEnd: today, lastEntry: last, days: [], warnings: [] });
     const gh = await fetchGithubActivity(rangeStart, today);
-    // Calendar (meetings, time off) arrives with the Microsoft adapter; none in mock mode.
+    // Calendar (meetings, time off) arrives with the Microsoft adapter; until then (or when not connected) there are none.
     const days = deriveDays({
       rangeStart,
       rangeEnd: today,

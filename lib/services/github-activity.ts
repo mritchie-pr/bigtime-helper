@@ -1,4 +1,5 @@
 import { run } from "@/lib/exec";
+import { checkGithub } from "@/lib/services/github";
 import { extractTicket } from "@/lib/derive/ticket";
 import type { Approval, Commit, TicketCreated } from "@/lib/derive/derive";
 import { addDays, toLocal } from "@/lib/localtime";
@@ -74,6 +75,8 @@ async function discoverRepos(login: string, orgs: string[]): Promise<string[]> {
 
 export async function fetchGithubActivity(rangeStart: string, rangeEnd: string): Promise<GithubActivity> {
   const warnings: string[] = [];
+  // GitHub is optional: without a valid connection there are simply no GitHub events.
+  if (!(await checkGithub()).ok) return { commits: [], approvals: [], tickets: [], warnings };
   const login = process.env.GITHUB_LOGIN || (await gh<{ login: string }>("user")).data.login;
   const orgs = (process.env.GITHUB_ORGS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   const configured = (process.env.GITHUB_REPOS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
